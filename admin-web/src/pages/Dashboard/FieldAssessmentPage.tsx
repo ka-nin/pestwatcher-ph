@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { scanFieldPhoto, type FieldAssessment, type FieldAssessmentDay, type GrowthStage, type LguUser, type PhotoScan } from '../../lib/api'
 import { ASSUMED_GROWTH_STAGE, RISK_TONE } from '../../lib/etl'
+import Dropdown from '../../components/Dropdown'
 import './FieldAssessmentPage.css'
 
 const GROWTH_STAGES: GrowthStage[] = ['Seedling', 'Tillering', 'Elongation', 'Panicle', 'Flowering', 'Ripening']
@@ -15,8 +16,11 @@ function cellColour(value: number, hasDamage: boolean) {
   return `rgba(214, 69, 65, ${strength * 0.55})`
 }
 
-type SizeUnit = 'ha' | 'm2'
+const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+const SIZE_UNITS = ['ha', 'm2'] as const
+type SizeUnit = (typeof SIZE_UNITS)[number]
 const M2_PER_HA = 10_000
+const UNIT_LABEL: Record<SizeUnit, string> = { ha: 'hectares', m2: 'm²' }
 
 // With a field size (typed, or read from drone data) the area is that size x the damaged share, shown in
 // the unit it was entered in. Without one, a photo has no scale of its own, so the server estimates the
@@ -90,6 +94,38 @@ function FieldAssessmentPage({ user }: FieldAssessmentPageProps) {
   const sizeInvalid = typed != null && (!Number.isFinite(typed) || typed <= 0)
   const sizeNumber = typed == null ? null : unit === 'm2' ? typed / M2_PER_HA : typed
 
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [dragOver, setDragOver] = useState(false)
+
+  function selectPhoto(next: File | null) {
+    setFile(next)
+    setScan(null)
+    setError('')
+  }
+
+  function onDrop(e: DragEvent) {
+    e.preventDefault()
+    setDragOver(false)
+    const dropped = e.dataTransfer.files[0]
+    if (!dropped || busy) return
+    if (ACCEPTED_TYPES.includes(dropped.type)) selectPhoto(dropped)
+    else setError('Use a JPG, PNG or WebP photo.')
+  }
+
+  function removePhoto() {
+    selectPhoto(null)
+    if (inputRef.current) inputRef.current.value = ''
+  }
+
+  const dropHandlers = {
+    onDragOver: (e: DragEvent) => {
+      e.preventDefault()
+      setDragOver(true)
+    },
+    onDragLeave: () => setDragOver(false),
+    onDrop,
+  }
+
   async function run() {
     if (!file || sizeInvalid) return
     setBusy(true)
@@ -143,8 +179,8 @@ function FieldAssessmentPage({ user }: FieldAssessmentPageProps) {
       : (selectedDay.severity_pct ?? 0) / result.pct_affected
   const scaledCellValues = result ? result.cell_values.flat().map((v) => v * cellScale) : []
   return (
-    <>
-      <section className="panel forecast-summary-panel">
+    <div className="fa-page">
+      <section className="panel fa-header">
         <div className="panel-head">
           <div>
             <div className="panel-title">Field Assessment</div>
@@ -156,20 +192,47 @@ function FieldAssessmentPage({ user }: FieldAssessmentPageProps) {
         </div>
       </section>
 
-      <div className="fa-grid">
+      <div className={`fa-layout${scan ? ' has-results' : ''}`}>
         <section className="panel fa-panel">
           <div className="fa-field">
             <label htmlFor="fa-photo">Field photo</label>
             <input
+              ref={inputRef}
               id="fa-photo"
               type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={(e) => {
-                setFile(e.target.files?.[0] ?? null)
-                setScan(null)
-                setError('')
-              }}
+              accept={ACCEPTED_TYPES.join(',')}
+              hidden
+              onChange={(e) => selectPhoto(e.target.files?.[0] ?? null)}
             />
+            {file ? (
+              <div className="fa-file">
+                <div className="fa-file-meta">
+                  <span className="fa-file-name" title={file.name}>{file.name}</span>
+                  <span className="fa-file-size">{(file.size / 1024).toFixed(0)} KB</span>
+                </div>
+                <button type="button" className="fa-link-btn" disabled={busy} onClick={() => inputRef.current?.click()}>
+                  Change
+                </button>
+                <button type="button" className="fa-link-btn fa-link-btn-danger" disabled={busy} onClick={removePhoto}>
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className={`fa-dropzone${dragOver ? ' is-dragover' : ''}`}
+                onClick={() => inputRef.current?.click()}
+                {...dropHandlers}
+              >
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 16V4" />
+                  <path d="m7 9 5-5 5 5" />
+                  <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+                </svg>
+                <span className="fa-dropzone-title">Click to upload or drag a photo here</span>
+                <span className="fa-dropzone-hint">JPG, PNG or WebP</span>
+              </button>
+            )}
           </div>
           <div className="fa-field">
             <label htmlFor="fa-size">Field size (optional)</label>
@@ -183,21 +246,14 @@ function FieldAssessmentPage({ user }: FieldAssessmentPageProps) {
                 value={fieldSize}
                 onChange={(e) => setFieldSize(e.target.value)}
               />
-              <select aria-label="Field size unit" value={unit} onChange={(e) => setUnit(e.target.value as SizeUnit)}>
-                <option value="ha">hectares</option>
-                <option value="m2">m²</option>
-              </select>
+              <Dropdown ariaLabel="Field size unit" value={unit} options={SIZE_UNITS} getLabel={(u) => UNIT_LABEL[u]} onChange={setUnit} />
             </div>
             <span className="fa-hint">Optional. Without it the area is estimated from the photo (a rough range that assumes the camera height and tilt). Enter the actual size to correct it.</span>
             {sizeInvalid && <span className="fa-error">Enter a size above 0.</span>}
           </div>
           <div className="fa-field">
             <label htmlFor="fa-growth-stage">Growth stage</label>
-            <select id="fa-growth-stage" value={growthStage} onChange={(e) => setGrowthStage(e.target.value as GrowthStage)}>
-              {GROWTH_STAGES.map((stage) => (
-                <option key={stage} value={stage}>{stage}</option>
-              ))}
-            </select>
+            <Dropdown id="fa-growth-stage" value={growthStage} options={GROWTH_STAGES} onChange={setGrowthStage} />
             <span className="fa-hint">Used with {user.municipality}'s weather for the 14-day outlook below.</span>
           </div>
           <button className="fa-run" disabled={!file || busy || sizeInvalid} onClick={run}>
@@ -206,8 +262,18 @@ function FieldAssessmentPage({ user }: FieldAssessmentPageProps) {
           {error && <p className="fa-error">{error}</p>}
         </section>
 
-        <section className="panel fa-panel">
-          {!previewUrl && <div className="fa-empty">Choose a field photo to begin.</div>}
+        <section className="panel fa-panel fa-photo-panel" {...dropHandlers}>
+          {!previewUrl && (
+            <div className={`fa-empty${dragOver ? ' is-dragover' : ''}`}>
+              <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <circle cx="9" cy="10" r="1.6" />
+                <path d="m4 18 5-5 4 4 3-3 4 4" />
+              </svg>
+              <strong>Choose a field photo to begin</strong>
+              <span>The photo and the damaged cells will show here.</span>
+            </div>
+          )}
           {previewUrl && (
             <div className="fa-photo-wrap">
               <img src={previewUrl} alt="Field photo" className="fa-photo" />
@@ -232,145 +298,149 @@ function FieldAssessmentPage({ user }: FieldAssessmentPageProps) {
             </p>
           )}
         </section>
-      </div>
 
-      {scan && (
-        <section className="panel fa-panel">
-          <div className="fa-metric-label">Detected automatically</div>
-          <div className="fa-metric-value">{pestName ?? 'No tracked pest'}</div>
-          <p className="fa-caveat">{scan.message}</p>
-          {scan.estimated_count != null && (
-            <div className="fa-metrics">
-              <div className="fa-metric">
-                <div className="fa-metric-label">Estimated count</div>
-                <div className="fa-metric-value">{scan.estimated_count?.toFixed(1) ?? 'n/a'}</div>
-                <div className="fa-metric-note">hoppers per hill (AI estimate)</div>
-              </div>
-              <div className="fa-metric">
-                <div className="fa-metric-label">Coverage</div>
-                <div className="fa-metric-value">{scan.estimated_coverage_pct?.toFixed(0) ?? 'n/a'}%</div>
-                <div className="fa-metric-note">of the photo affected</div>
-              </div>
-              <div className="fa-metric">
-                <div className="fa-metric-label">Risk</div>
-                <div className="fa-metric-value">{scan.risk_level ?? 'n/a'}</div>
-                <div className="fa-metric-note">from detection confidence</div>
-              </div>
-            </div>
+        {scan && (
+          <div className="fa-results">
+          {scan && (
+            <section className="panel fa-panel">
+              <div className="fa-metric-label">Detected automatically</div>
+              <div className="fa-metric-value">{pestName ?? 'No tracked pest'}</div>
+              <p className="fa-caveat">{scan.message}</p>
+              {scan.estimated_count != null && (
+                <div className="fa-metrics">
+                  <div className="fa-metric">
+                    <div className="fa-metric-label">Estimated count</div>
+                    <div className="fa-metric-value">{scan.estimated_count?.toFixed(1) ?? 'n/a'}</div>
+                    <div className="fa-metric-note">hoppers per hill (AI estimate)</div>
+                  </div>
+                  <div className="fa-metric">
+                    <div className="fa-metric-label">Coverage</div>
+                    <div className="fa-metric-value">{scan.estimated_coverage_pct?.toFixed(0) ?? 'n/a'}%</div>
+                    <div className="fa-metric-note">of the photo affected</div>
+                  </div>
+                  <div className="fa-metric">
+                    <div className="fa-metric-label">Risk</div>
+                    <div className="fa-metric-value">{scan.risk_level ?? 'n/a'}</div>
+                    <div className="fa-metric-note">from detection confidence</div>
+                  </div>
+                </div>
+              )}
+            </section>
           )}
-        </section>
-      )}
 
-      {daily && (
-        <section className="panel fa-panel">
-          <div className="fa-day-head">
-            <div>
-              <div className="panel-title">14-day outlook</div>
-              <div className="fa-day-range">{dateRangeLabel(daily)}</div>
-            </div>
-            {!selectedDay?.is_measured && <span className="badge badge-yellow">{forecastOnly ? 'BiLSTM forecast' : "Projected from today's photo"}</span>}
-          </div>
-          <div className="fa-day-strip">
-            {daily.map((d, i) => (
-              <button
-                key={d.date}
-                type="button"
-                className={`fa-day-btn${i === selectedDayIndex ? ' is-selected' : ''}`}
-                onClick={() => setSelectedDayIndex(i)}
-              >
-                <span className="fa-day-label">{dayLabel(d.date, d.is_measured)}</span>
-                <span className={`fa-day-risk fa-day-risk-${RISK_TONE[d.risk_level]}`}>{d.risk_level}</span>
-                {d.high_possible && d.risk_level !== 'High' && (
-                  <span className="fa-day-warning" title="The top of the forecast range reaches the High threshold: scout this field">
-                    High possible
-                  </span>
+          {daily && (
+            <section className="panel fa-panel">
+              <div className="fa-day-head">
+                <div>
+                  <div className="panel-title">14-day outlook</div>
+                  <div className="fa-day-range">{dateRangeLabel(daily)}</div>
+                </div>
+                {!selectedDay?.is_measured && <span className="badge badge-yellow">{forecastOnly ? 'BiLSTM forecast' : "Projected from today's photo"}</span>}
+              </div>
+              <div className="fa-day-strip">
+                {daily.map((d, i) => (
+                  <button
+                    key={d.date}
+                    type="button"
+                    className={`fa-day-btn${i === selectedDayIndex ? ' is-selected' : ''}`}
+                    onClick={() => setSelectedDayIndex(i)}
+                  >
+                    <span className="fa-day-label">{dayLabel(d.date, d.is_measured)}</span>
+                    <span className={`fa-day-risk fa-day-risk-${RISK_TONE[d.risk_level]}`}>{d.risk_level}</span>
+                    {d.high_possible && d.risk_level !== 'High' && (
+                      <span className="fa-day-warning" title="The top of the forecast range reaches the High threshold: scout this field">
+                        High possible
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+              {daily.some((d) => d.high_possible && d.risk_level !== 'High') && (
+                <p className="fa-caveat">
+                  "High possible": the forecast itself is below the High threshold, but the top of its 80% range reaches
+                  it. Scout the field on those days; the risk level still follows the ETL (Table 2).
+                </p>
+              )}
+            </section>
+          )}
+
+          {forecastOnly && selectedDay && (
+            <section className="panel fa-panel">
+              <div className="fa-metrics">
+                <div className="fa-metric">
+                  <div className="fa-metric-label">Forecast pest level</div>
+                  <div className="fa-metric-value">{selectedDay.pest_level.toFixed(2)}</div>
+                  <div className="fa-metric-note">
+                    {selectedPoint?.predicted_low != null && selectedPoint?.predicted_high != null
+                      ? `hoppers/hill, 80% band ${selectedPoint.predicted_low.toFixed(1)} to ${selectedPoint.predicted_high.toFixed(1)}`
+                      : 'hoppers/hill (BiLSTM forecast)'}
+                  </div>
+                </div>
+                <div className="fa-metric">
+                  <div className="fa-metric-label">Risk</div>
+                  <div className={`fa-metric-value fa-risk-${RISK_TONE[selectedDay.risk_level]}`}>{selectedDay.risk_level}</div>
+                  <div className="fa-metric-note">{selectedDay.is_measured ? "today's forecast" : 'forecast for this day'}</div>
+                </div>
+              </div>
+              <p className="fa-caveat">
+                The forecast comes from the weather of the 14 days before each date and the growth stage
+                {scan?.forecast_reflects_this_photo ? ", with this photo's estimated count as its latest observation" : ''}. It is
+                the model's estimate, not a copy of the photo
+                {scan?.estimated_count != null ? ` (which counted ${scan.estimated_count.toFixed(1)} hoppers per hill)` : ''}, so
+                today's value can differ from the count. A technologist must confirm it.
+              </p>
+            </section>
+          )}
+
+          {ok && (
+            <section className="panel fa-panel">
+              <div className="fa-metrics">
+                <div className="fa-metric">
+                  <div className="fa-metric-label">Severity</div>
+                  <div className="fa-metric-value">{(selectedDay?.severity_pct ?? result!.pct_affected)?.toFixed(2)}%</div>
+                  <div className="fa-metric-note">{result?.pest === 'BPH' ? 'of the plants in view are dried' : 'of the photo covered by damage'}</div>
+                </div>
+                <div className="fa-metric">
+                  <div className="fa-metric-label">Spread</div>
+                  <div className="fa-metric-value">{(selectedDay?.spread_pct ?? result!.cells_affected_pct)?.toFixed(0)}%</div>
+                  <div className="fa-metric-note">of the field's grid cells show damage</div>
+                </div>
+                <div className="fa-metric">
+                  <div className="fa-metric-label">Affected area</div>
+                  <div className="fa-metric-value">{areaValue(result!, selectedDay, unit)}</div>
+                  <div className="fa-metric-note">{areaNote(result!, selectedDay, unit)}</div>
+                </div>
+                <div className="fa-metric">
+                  <div className="fa-metric-label">Pest count</div>
+                  <div className="fa-metric-value">{selectedDay ? selectedDay.pest_level.toFixed(2) : result!.severity_where_present_pct?.toFixed(2)}</div>
+                  <div className="fa-metric-note">
+                    {selectedDay
+                      ? result!.pest === 'RSB' ? '% damage (BiLSTM forecast)' : 'hoppers/hill (BiLSTM forecast)'
+                      : 'severity where present, average over affected cells'}
+                  </div>
+                </div>
+                {selectedDay && (
+                  <div className="fa-metric">
+                    <div className="fa-metric-label">Risk</div>
+                    <div className={`fa-metric-value fa-risk-${RISK_TONE[selectedDay.risk_level]}`}>{selectedDay.risk_level}</div>
+                    <div className="fa-metric-note">{selectedDay.is_measured ? "today's forecast" : 'forecast for this day'}</div>
+                  </div>
                 )}
-              </button>
-            ))}
-          </div>
-          {daily.some((d) => d.high_possible && d.risk_level !== 'High') && (
-            <p className="fa-caveat">
-              "High possible": the forecast itself is below the High threshold, but the top of its 80% range reaches
-              it. Scout the field on those days; the risk level still follows the ETL (Table 2).
-            </p>
+              </div>
+              <p className="fa-caveat">
+                {selectedDay?.is_measured
+                  ? 'Severity and spread are measured from this photo. '
+                  : "Severity, spread and affected area for this day are PROJECTED by scaling today's photo reading with the BiLSTM forecast — not a new measurement. "}
+                {result?.pest === 'BPH'
+                  ? 'Hopperburn is read from the photo by colour and shape (a large solid dried patch with green plants around it), not by a trained model: a technologist must confirm it. Severity is the dried share of the plants in view.'
+                  : 'Estimate from a model trained on synthetic images; a technologist must confirm it. Severity is the share of the photo covered by whiteheads, a stand-in for the percentage of white ears.'}
+              </p>
+            </section>
           )}
-        </section>
-      )}
-
-      {forecastOnly && selectedDay && (
-        <section className="panel fa-panel">
-          <div className="fa-metrics">
-            <div className="fa-metric">
-              <div className="fa-metric-label">Forecast pest level</div>
-              <div className="fa-metric-value">{selectedDay.pest_level.toFixed(2)}</div>
-              <div className="fa-metric-note">
-                {selectedPoint?.predicted_low != null && selectedPoint?.predicted_high != null
-                  ? `hoppers/hill, 80% band ${selectedPoint.predicted_low.toFixed(1)} to ${selectedPoint.predicted_high.toFixed(1)}`
-                  : 'hoppers/hill (BiLSTM forecast)'}
-              </div>
-            </div>
-            <div className="fa-metric">
-              <div className="fa-metric-label">Risk</div>
-              <div className={`fa-metric-value fa-risk-${RISK_TONE[selectedDay.risk_level]}`}>{selectedDay.risk_level}</div>
-              <div className="fa-metric-note">{selectedDay.is_measured ? "today's forecast" : 'forecast for this day'}</div>
-            </div>
           </div>
-          <p className="fa-caveat">
-            The forecast comes from the weather of the 14 days before each date and the growth stage
-            {scan?.forecast_reflects_this_photo ? ", with this photo's estimated count as its latest observation" : ''}. It is
-            the model's estimate, not a copy of the photo
-            {scan?.estimated_count != null ? ` (which counted ${scan.estimated_count.toFixed(1)} hoppers per hill)` : ''}, so
-            today's value can differ from the count. A technologist must confirm it.
-          </p>
-        </section>
-      )}
-
-      {ok && (
-        <section className="panel fa-panel">
-          <div className="fa-metrics">
-            <div className="fa-metric">
-              <div className="fa-metric-label">Severity</div>
-              <div className="fa-metric-value">{(selectedDay?.severity_pct ?? result!.pct_affected)?.toFixed(2)}%</div>
-              <div className="fa-metric-note">{result?.pest === 'BPH' ? 'of the plants in view are dried' : 'of the photo covered by damage'}</div>
-            </div>
-            <div className="fa-metric">
-              <div className="fa-metric-label">Spread</div>
-              <div className="fa-metric-value">{(selectedDay?.spread_pct ?? result!.cells_affected_pct)?.toFixed(0)}%</div>
-              <div className="fa-metric-note">of the field's grid cells show damage</div>
-            </div>
-            <div className="fa-metric">
-              <div className="fa-metric-label">Affected area</div>
-              <div className="fa-metric-value">{areaValue(result!, selectedDay, unit)}</div>
-              <div className="fa-metric-note">{areaNote(result!, selectedDay, unit)}</div>
-            </div>
-            <div className="fa-metric">
-              <div className="fa-metric-label">Pest count</div>
-              <div className="fa-metric-value">{selectedDay ? selectedDay.pest_level.toFixed(2) : result!.severity_where_present_pct?.toFixed(2)}</div>
-              <div className="fa-metric-note">
-                {selectedDay
-                  ? result!.pest === 'RSB' ? '% damage (BiLSTM forecast)' : 'hoppers/hill (BiLSTM forecast)'
-                  : 'severity where present, average over affected cells'}
-              </div>
-            </div>
-            {selectedDay && (
-              <div className="fa-metric">
-                <div className="fa-metric-label">Risk</div>
-                <div className={`fa-metric-value fa-risk-${RISK_TONE[selectedDay.risk_level]}`}>{selectedDay.risk_level}</div>
-                <div className="fa-metric-note">{selectedDay.is_measured ? "today's forecast" : 'forecast for this day'}</div>
-              </div>
-            )}
-          </div>
-          <p className="fa-caveat">
-            {selectedDay?.is_measured
-              ? 'Severity and spread are measured from this photo. '
-              : "Severity, spread and affected area for this day are PROJECTED by scaling today's photo reading with the BiLSTM forecast — not a new measurement. "}
-            {result?.pest === 'BPH'
-              ? 'Hopperburn is read from the photo by colour and shape (a large solid dried patch with green plants around it), not by a trained model: a technologist must confirm it. Severity is the dried share of the plants in view.'
-              : 'Estimate from a model trained on synthetic images; a technologist must confirm it. Severity is the share of the photo covered by whiteheads, a stand-in for the percentage of white ears.'}
-          </p>
-        </section>
-      )}
-    </>
+        )}
+      </div>
+    </div>
   )
 }
 

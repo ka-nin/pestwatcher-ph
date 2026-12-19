@@ -12,6 +12,7 @@ import {
 } from '../../lib/api'
 import { buildPipelineFeatures, RISK_THRESHOLD_HINT } from '../../lib/pipelineMath'
 import './ModelInsightsPage.css'
+import Dropdown from '../../components/Dropdown'
 import './SimulationPage.css'
 
 interface SimulationPageProps {
@@ -41,72 +42,6 @@ function buildDefaultWindow(growthStage: GrowthStage): SimulationDailyObservatio
     ...DEFAULT_DAY,
     growth_stage: growthStage,
   }))
-}
-
-function Dropdown({
-  value,
-  options,
-  onChange,
-}: {
-  value: string
-  options: string[]
-  onChange: (value: string) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return undefined
-    const onClickAway = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('mousedown', onClickAway)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onClickAway)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
-
-  return (
-    <div className="sim-dropdown" ref={rootRef}>
-      <button
-        type="button"
-        className={`sim-dropdown-trigger${open ? ' open' : ''}`}
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-      >
-        {value}
-        <svg className="sim-dropdown-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M5 7.5L10 12.5L15 7.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
-      {open && (
-        <ul className="sim-dropdown-list" role="listbox">
-          {options.map((option) => (
-            <li key={option}>
-              <button
-                type="button"
-                role="option"
-                aria-selected={option === value}
-                className={`sim-dropdown-option${option === value ? ' selected' : ''}`}
-                onClick={() => {
-                  onChange(option)
-                  setOpen(false)
-                }}
-              >
-                {option}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
 }
 
 const RISK_COLOR: Record<string, string> = { Low: '#2f6b32', Medium: '#e0b23c', High: '#c23b3b' }

@@ -1902,10 +1902,10 @@ function ModelInsightsPage({ accessToken, onSessionExpired }: ModelInsightsPageP
 
         {data && (
           <div className="mi-status">
-            {data.models.map((s) => {
+            {data.models.map((s, index) => {
               const [model, pest] = s.name.split(' · ')
               return (
-                <div key={s.name} className={`mi-status-item${s.loaded ? ' loaded' : ''}`}>
+                <div key={`${s.name}-${index}`} className={`mi-status-item${s.loaded ? ' loaded' : ''}`}>
                   <div className="mi-status-top">
                     <div className="mi-status-title">
                       <strong>{model}</strong>

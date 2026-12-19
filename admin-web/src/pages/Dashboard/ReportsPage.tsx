@@ -52,6 +52,21 @@ function formatTimestamp(iso: string) {
   return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
+// A report can point at a photo the server no longer has (uploads/ isn't in the
+// repo), which would otherwise show as the browser's broken-image box.
+function ReportPhoto({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) {
+    return (
+      <div className="report-card-media-placeholder">
+        <span>Photo unavailable</span>
+        <span>File not on this server</span>
+      </div>
+    )
+  }
+  return <img src={src} alt="Farmer-submitted pest sighting" onError={() => setFailed(true)} />
+}
+
 function ReportsPage({ user, accessToken }: ReportsPageProps) {
   const [reports, setReports] = useState<ReportRecord[]>([])
   const [loading, setLoading] = useState(true)
@@ -208,7 +223,7 @@ function ReportsPage({ user, accessToken }: ReportsPageProps) {
             <article className="panel report-card" key={report.id}>
               <div className="report-card-media">
                 {report.photo_url ? (
-                  <img src={`${API_BASE_URL}${report.photo_url}`} alt="Farmer-submitted pest sighting" />
+                  <ReportPhoto src={`${API_BASE_URL}${report.photo_url}`} />
                 ) : (
                   <div className="report-card-media-placeholder">
                     <span>Manual Entry</span>

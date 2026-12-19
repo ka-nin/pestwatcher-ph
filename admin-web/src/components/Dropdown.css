@@ -1,0 +1,87 @@
+/* Styled replacement for a native <select>, whose open list can't be themed. */
+
+.dropdown {
+  position: relative;
+  width: 220px;
+}
+
+.dropdown-trigger {
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #ddd6c4;
+  background: #fff;
+  color: #2b2a22;
+  font-size: 13px;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.dropdown-trigger:hover {
+  border-color: #c9bfa0;
+}
+
+.dropdown-trigger.open {
+  border-color: #2f6b32;
+  box-shadow: 0 0 0 3px rgba(47, 107, 50, 0.15);
+}
+
+.dropdown-chevron {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  color: #888;
+  transition: transform 0.15s ease;
+}
+
+.dropdown-trigger.open .dropdown-chevron {
+  transform: rotate(180deg);
+  color: #2f6b32;
+}
+
+.dropdown-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #eee6d9;
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(43, 42, 34, 0.14);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.dropdown-option {
+  font-family: inherit;
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #2b2a22;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.dropdown-option:hover {
+  background: #f4f2ea;
+}
+
+.dropdown-option.selected {
+  background: rgba(47, 107, 50, 0.1);
+  color: #2f6b32;
+  font-weight: 700;
+}
